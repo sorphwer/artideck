@@ -30,14 +30,17 @@ export function resolveLocalConfig(env = process.env, { fetchImpl } = {}) {
     defaultRedirectUris: [`http://${host}:${listenPort}/oauth/callback`],
     fetchImpl,
   });
+  const forwardCommentAuthor = env.SSO_PATCHED_RYUGI_HUB === '1';
+  const homeDir = forwardCommentAuthor ? '.ryugi' : '.artideck';
   return {
     listenPort,
     upstreamPort,
     host,
     sso,
+    forwardCommentAuthor,
     projectDir: env.SSO_PROJECT_DIR || process.cwd(),
     keyFile: env.SSO_KEY_FILE || path.join(
-      env.RYUGI_SERVER_HOME || path.join(os.homedir(), ".artideck", "server"), "key"),
+      env.RYUGI_SERVER_HOME || path.join(os.homedir(), homeDir, 'server'), 'key'),
     adeckBin: env.ADECK_BIN || "adeck",
   };
 }
@@ -222,7 +225,9 @@ export async function startLocal(config, options = {}) {
     server = proxyFactory({
       upstreamHost: "127.0.0.1",
       upstreamPort: config.upstreamPort,
+      upstreamOrigin: `http://127.0.0.1:${config.upstreamPort}`,
       keyFile: config.keyFile,
+      forwardCommentAuthor: config.forwardCommentAuthor,
       logUpgradeEvents: true,
       authOptions: config.sso,
     });

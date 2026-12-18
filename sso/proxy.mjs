@@ -29,7 +29,7 @@ function identityTag(auth) {
 }
 
 export function createProxy({ upstreamHost = "127.0.0.1", upstreamPort = 27319,
-  upstreamOrigin, keyFile = DEFAULT_KEY_FILE, authOptions,
+  upstreamOrigin, keyFile = DEFAULT_KEY_FILE, authOptions, forwardCommentAuthor = false,
   trustProxyUpgradeHost = false, logUpgradeEvents = false, maxRewriteBytes = 16 * 1024 * 1024 }) {
   if (!Number.isSafeInteger(maxRewriteBytes) || maxRewriteBytes <= 0) {
     throw new TypeError("maxRewriteBytes must be a positive integer");
@@ -78,8 +78,6 @@ export function createProxy({ upstreamHost = "127.0.0.1", upstreamPort = 27319,
     if (crossOriginRead) delete headers.origin;
     // Never forward browser session cookies or credentials to artifact content/backends.
     headers.cookie = `${COOKIE_NAME}=${readKey()}`;
-    // Keep the hub's normal local comment attribution; do not invent an identity
-    // header contract that the hub does not consume.
     return headers;
   }
 const server = http.createServer((req, res) => {
@@ -155,6 +153,11 @@ async function handleRequest(req, res) {
     }
   }
   const headers = upstreamHeaders(req);
+  // Only the patched Hub accepts this header. Never send it
+  // on reads, content requests, or WebSocket upgrades.
+  if (forwardCommentAuthor && req.method === 'POST' && /^\/api\/[^/]+\/[^/]+\/comments$/.test(urlObj.pathname)) {
+    headers['x-ryugi-user'] = encodeURIComponent(user.name.toWellFormed());
+  }
 
   // Viewer API responses carry contentBase; artifact HTML also embeds runtime URLs.
   delete headers["accept-encoding"];

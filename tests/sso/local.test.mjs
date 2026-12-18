@@ -203,6 +203,11 @@ test('local mode gates the webapp with SSO and proxies the hub after login', asy
   assert.equal((await me.json()).user.email, 'local@example.com');
   assert.equal(seen.at(-1).headers['x-ryugi-user'], undefined);
   assert.doesNotMatch(String(seen.at(-1).headers.cookie || ''), /ryugi_session=/);
+  const comment = await fetch(`${origin}/api/document/fixture/comments`, {
+    method: 'POST', headers: { cookie: session, origin, 'x-ryugi-user': 'forged' },
+  });
+  await comment.arrayBuffer();
+  assert.equal(seen.at(-1).headers['x-ryugi-user'], undefined, 'ordinary local mode never forwards SSO identity');
 
   const socket = await openWebSocket(origin, session);
   t.after(() => socket.destroy());

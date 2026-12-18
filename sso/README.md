@@ -2,8 +2,9 @@
 
 An optional, provider-pluggable SSO reverse proxy that sits in front of a local
 Artideck hub (`adeck`). It gives the web app a real login with your identity
-provider and displays that identity in the SSO-only badge. The hub keeps its
-normal local comment attribution; the proxy does not change comment authors.
+provider and displays that identity in the SSO-only badge. By default the hub
+keeps its normal local comment attribution. The optional patched Node Hub below
+uses the signed-in account's display name for new comments.
 
 ```text
 browser -> sso proxy (OAuth login, session, same-origin checks) -> adeck hub
@@ -70,6 +71,31 @@ HTML is served completely untouched — no script, no badge, no behavior change.
   identity itself always comes from `/oauth/me`.
 - Wording comes from the plugin's `displayName`; the value is HTML-escaped, and
   `identity.js` itself contains no provider-specific code.
+
+### Comment attribution with `ryugi-artifacts@1.108.7`
+
+Use Node.js 22 or later. Install the pinned Hub into a separate directory and
+apply the version-locked patch. The fork contains only the patch and SSO source,
+not a copy of the upstream npm bundle. Keep the patched Hub on loopback, behind
+this SSO proxy; the patched Hub trusts the identity header from that proxy.
+
+```bash
+runtime="$HOME/.local/share/ryugi-sso-1.108.7"
+npm install --prefix "$runtime" --ignore-scripts ryugi-artifacts@1.108.7
+node sso/patch-ryugi-hub.mjs "$runtime/node_modules/ryugi-artifacts"
+
+SSO_PATCHED_RYUGI_HUB=1 \
+ADECK_BIN="$runtime/node_modules/.bin/ryugi" \
+RYUGI_SERVER_HOME="$runtime/server" \
+SSO_CLIENT_ID=<your app id> \
+SSO_CLIENT_SECRET_FILE=<path to a 0600 file> \
+node sso/local.mjs --project-dir /path/to/your/project
+```
+
+The `1.108.7` Hub uses `.ryugi/artifacts/`. Use a separate project copy if your
+existing project uses a newer Hub. The proxy strips client-supplied identity and
+forwards the verified display name only on comment writes. The Hub records that
+name in `comments.json`. Unpatched Hubs do not support this mode.
 
 ### Local launcher settings
 

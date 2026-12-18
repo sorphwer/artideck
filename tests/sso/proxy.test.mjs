@@ -5,6 +5,20 @@ import { test } from 'node:test';
 import { createProxy } from '../../sso/proxy.mjs';
 import { setup } from './proxy-fixture.mjs';
 
+test('the patched Hub receives an SSO author only for authenticated comment writes', async (t) => {
+  const f = await setup(t, { forwardCommentAuthor: true });
+  const cookie = await f.login();
+  const headers = { cookie, origin: f.origin, 'x-ryugi-user': 'forged' };
+  const path = '/api/artboard/fixture/comments';
+  const me = await f.request('/oauth/me', { headers }).then((res) => res.json());
+  const forwarded = await f.request(path, { method: 'POST', headers }).then((res) => res.json());
+  assert.equal(decodeURIComponent(forwarded.headers['x-ryugi-user']), me.user.name);
+  for (const [method, route] of [['GET', path], ['POST', '/api/artboard/fixture']]) {
+    const response = await f.request(route, { method, headers }).then((res) => res.json());
+    assert.equal(response.headers['x-ryugi-user'], undefined);
+  }
+});
+
 const wsKey = Buffer.alloc(16, 7).toString('base64');
 const validUpgrade = { 'Sec-WebSocket-Key': wsKey, 'Sec-WebSocket-Version': '13' };
 
