@@ -3,9 +3,11 @@
 //   browser -> SSO proxy (default 127.0.0.1:27319) -> Artideck hub (default 127.0.0.1:27320)
 // The hub stays on its own loopback port; only the proxy performs /oauth/callback.
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from "node:url";
 
 import { ssoFromEnv } from "./providers/index.mjs";
@@ -98,18 +100,36 @@ function waitForPort(port, timeoutMs, signal) {
   });
 }
 
-async function verifyHub(port, signal) {
-  // A bare TCP connect is not enough: the port could belong to an unrelated
-  // process while our own hub already exited. The loopback hub answers this
-  // route without a key.
-  const response = await fetch(`http://127.0.0.1:${port}/api/artifacts`, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || typeof data?.project !== "string" || !Array.isArray(data?.artifacts)) {
-    throw new Error("unexpected response");
+async function verifyHub(config, signal) {
+  // The legacy Hub requires the same key our proxy will use on this route.
+  const port = config.upstreamPort;
+  const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
+  for (;;) {
+    let headers;
+    if (config.forwardCommentAuthor) {
+      const key = await readFile(config.keyFile, 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        return '';
+      });
+      if (!key.trim()) {
+        await delay(100, undefined, { signal: probeSignal });
+        continue;
+      }
+      headers = { cookie: `ryugi_artifacts_${port}=${key.trim()}` };
+    }
+    const response = await fetch(`http://127.0.0.1:${port}/api/artifacts`, { headers, signal: probeSignal });
+    // A Hub can listen before registering its first project.
+    if (response.status === 404) {
+      await response.body?.cancel();
+      await delay(100, undefined, { signal: probeSignal });
+      continue;
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || typeof data?.project !== 'string' || !Array.isArray(data?.artifacts)) {
+      throw new Error('unexpected response');
+    }
+    return data;
   }
-  return data;
 }
 
 function listenForProxy(server, port, host, signal) {
@@ -215,7 +235,7 @@ export async function startLocal(config, options = {}) {
     await whileStarting(waitForPort(config.upstreamPort, readyTimeoutMs, startupController.signal));
     throwIfChildFailed();
     try {
-      await whileStarting(verifyHub(config.upstreamPort, startupController.signal));
+      await whileStarting(verifyHub(config, startupController.signal));
     } catch (error) {
       if (error === childFailure) throw error;
       throw new Error(`127.0.0.1:${config.upstreamPort} is listening but is not an Artideck hub ` +
